@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>State Shelf session preference integration test</title>
+    <script type="importmap">
+      {
+        "imports": {
+          "state-shelf": "../dist/index.mjs",
+          "contextbox": "../node_modules/contextbox/dist/index.mjs"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <output data-status="pending">Pending</output>
+    <script type="module">
+      const result = document.querySelector("output");
+      try {
+        const { id, openStore } = await import("./preferences-store.mjs");
+        try {
+          const store = openStore();
+          try {
+            store.setTheme("light");
+            if (openStore(true) !== store || JSON.parse(sessionStorage.getItem(id)).theme !== "light") {
+              throw new Error("The browser did not reuse the store or persist its theme");
+            }
+          } finally {
+            store.cleanup();
+          }
+
+          const reopened = openStore();
+          try {
+            if (reopened === store || reopened.get("theme") !== "light") {
+              throw new Error("The reopened browser store did not restore its theme in a new instance");
+            }
+          } finally {
+            reopened.cleanup();
+          }
+        } finally {
+          sessionStorage.removeItem(id);
+        }
+        result.dataset.status = "pass";
+        result.textContent = "The browser store saved and restored its theme.";
+      } catch (error) {
+        result.dataset.status = "fail";
+        result.textContent = String(error);
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,33 @@
+{
+  "name": "state-shelf",
+  "version": "1.0.0",
+  "description": "State stores backed by localStorage or sessionStorage, with reusable instances and browser storage sync.",
+  "repository": { "type": "git", "url": "git+https://github.com/Masquerade-Circus/state-shelf.git" },
+  "bugs": { "url": "https://github.com/Masquerade-Circus/state-shelf/issues" },
+  "author": { "name": "Masquerade Circus", "url": "https://masquerade-circus.net" },
+  "license": "Apache-2.0",
+  "keywords": ["web-storage", "localstorage", "sessionstorage", "state", "persistence"],
+  "type": "commonjs",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "unpkg": "./dist/index.min.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "import": { "types": "./dist/types/index.d.mts", "default": "./dist/index.mjs" },
+      "require": { "types": "./dist/types/index.d.ts", "default": "./dist/index.js" },
+      "default": "./dist/index.mjs"
+    },
+    "./source": "./src/index.ts"
+  },
+  "files": ["src/", "dist/", "NOTICE"],
+  "scripts": {
+    "test": "bun test",
+    "build": "bun run scripts/build.ts"
+  },
+  "engines": { "node": ">=22.0.0" },
+  "packageManager": "npm@11.16.0",
+  "dependencies": { "contextbox": "1.0.0" },
+  "devDependencies": { "esbuild": "0.28.2", "rollup": "4.70.2", "typescript": "6.0.3" }
+}
