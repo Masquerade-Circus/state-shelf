@@ -14,6 +14,7 @@ switch (process.argv[2]) {
       const store = createNativeStore(id, {}, StorageType.Session);
       try {
         store.set("theme", "dark");
+        assert.throws(() => createNativeStore(id, {}, StorageType.Local, true));
         assert.equal(createNativeStore(id, {}, StorageType.Session, true), store);
         assert.equal(store.get("theme"), "dark");
         assert.equal(JSON.parse(sessionStorage.getItem(id)).theme, "dark");
@@ -126,6 +127,25 @@ switch (process.argv[2]) {
       } finally {
         (reopened ?? original).cleanup();
         localStorage.removeItem(id);
+      }
+    });
+
+    test("without a window, reuses the session store across async calls and restores data after cleanup", async () => {
+      assert.equal(typeof window, "undefined");
+      const id = `state-shelf:${crypto.randomUUID()}`;
+      const original = await Promise.resolve().then(() => createNativeStore(id, {}, StorageType.Session));
+      let reopened = null;
+
+      try {
+        original.set("count", 3);
+        assert.equal(await Promise.resolve().then(() => createNativeStore(id, {}, StorageType.Session, true)), original);
+        original.cleanup();
+        reopened = createNativeStore(id, {}, StorageType.Session);
+        assert.notEqual(reopened, original);
+        assert.equal(reopened.get("count"), 3);
+      } finally {
+        (reopened ?? original).cleanup();
+        sessionStorage.removeItem(id);
       }
     });
     break;

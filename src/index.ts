@@ -1,5 +1,4 @@
 // Modified from the Native Store module of Valyrian.js by Masquerade Circus (Apache-2.0).
-import { createContextScope, getContext, setContext } from "contextbox";
 
 /* eslint-disable no-console */
 export enum StorageType {
@@ -22,7 +21,9 @@ export interface NativeStorageInterface {
   cleanup(): void;
 }
 
-const storeRegistry = createContextScope<Map<string, NativeStorageInterface>>("state-shelf:stores");
+type StoreRegistry = Map<string, NativeStorageInterface>;
+const storesByWindow = new WeakMap<Window, StoreRegistry>();
+const storesWithoutWindow: StoreRegistry = new Map();
 
 export function createNativeStore<T>(
   id: string,
@@ -31,17 +32,19 @@ export function createNativeStore<T>(
   reuseIfExist = false
 ): NativeStorageInterface & T {
   const nativeStore = storageType === StorageType.Session ? sessionStorage : localStorage;
-  let stores = getContext(storeRegistry);
-  if (stores === void 0) {
+  const activeWindow = typeof window === "undefined" ? null : window;
+  let stores = activeWindow ? storesByWindow.get(activeWindow) : storesWithoutWindow;
+  if (activeWindow && !stores) {
     stores = new Map();
-    setContext(storeRegistry, stores);
+    storesByWindow.set(activeWindow, stores);
   }
+  const registry = stores ?? storesWithoutWindow;
 
-  if (stores.has(id)) {
+  if (registry.has(id)) {
     if (reuseIfExist) {
       // eslint-disable-next-line no-console
       console.warn(`Store with key ${id} already exists and will be reused`);
-      return stores.get(id) as NativeStorageInterface & T;
+      return registry.get(id) as NativeStorageInterface & T;
     } else {
       throw new Error(`Store with key ${id} already exists`);
     }
@@ -99,7 +102,8 @@ export function createNativeStore<T>(
 
   let storageListener: ((e: StorageEvent) => void) | null = null;
 
-  if (storageType === StorageType.Local && typeof window !== "undefined") {
+  let listenerWindow = storageType === StorageType.Local ? activeWindow : null;
+  if (listenerWindow) {
     storageListener = (e: StorageEvent) => {
       if (e.key === id) {
         try {
@@ -110,19 +114,22 @@ export function createNativeStore<T>(
       }
     };
 
-    window.addEventListener("storage", storageListener);
+    listenerWindow.addEventListener("storage", storageListener);
   }
 
   Store.load();
 
-  stores.set(id, Store);
+  registry.set(id, Store);
 
   Store.cleanup = () => {
-    if (storageListener) {
-      window.removeEventListener("storage", storageListener);
+    if (listenerWindow && storageListener) {
+      listenerWindow.removeEventListener("storage", storageListener);
       storageListener = null;
+      listenerWindow = null;
     }
-    stores.delete(id);
+    if (registry.get(id) === Store) {
+      registry.delete(id);
+    }
   };
 
   return Store as NativeStorageInterface & T;

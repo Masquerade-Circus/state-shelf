@@ -5,7 +5,6 @@ import { rollup } from "rollup";
 const options = {
   entryPoints: ["src/index.ts"],
   bundle: true,
-  external: ["contextbox"],
   platform: "neutral",
   target: "es2022",
   tsconfig: "tsconfig.json",
@@ -16,13 +15,12 @@ await Promise.all([
   build({ ...options, format: "esm", outfile: "dist/index.mjs" }),
 ]);
 
-const bundle = await rollup({ input: "dist/index.mjs", external: options.external });
+const bundle = await rollup({ input: "dist/index.mjs" });
 try {
   const { output: [umd] } = await bundle.generate({
     format: "umd",
     name: "StateShelf",
     exports: "named",
-    globals: { contextbox: "Contextbox" },
   });
   const { code } = await transform(umd.code, { minify: true, target: options.target });
   await writeFile("dist/index.min.js", code);

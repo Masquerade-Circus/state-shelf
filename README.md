@@ -48,18 +48,17 @@ Use the `state-shelf` entry point for compiled JavaScript. Choose one module for
 const { createNativeStore, StorageType } = require("state-shelf");
 ```
 
-TypeScript picks up declarations from the same entry point for both formats. State Shelf depends on `contextbox@1.0.0` for its in-memory store registry. Your browser code can import State Shelf without importing or configuring ContextBox, which uses its application map by default.
+TypeScript picks up declarations from the same entry point for both formats. State Shelf ships with no runtime dependencies.
 
 ### Browser modules: import map
 
-With no bundler, serve both ESM builds at the paths in the import map. Put the map before the script that loads `app.mjs` from the quick start:
+Use an import map to run the quick start directly in the browser. Serve the State Shelf ESM build at the mapped path and put the map before `app.mjs`:
 
 ```html
 <script type="importmap">
 {
   "imports": {
-    "state-shelf": "./vendor/state-shelf/index.mjs",
-    "contextbox": "./vendor/contextbox/index.mjs"
+    "state-shelf": "./vendor/state-shelf/index.mjs"
   }
 }
 </script>
@@ -68,11 +67,10 @@ With no bundler, serve both ESM builds at the paths in the import map. Put the m
 
 ### Browser script: UMD
 
-State Shelf provides a minified UMD bundle for CommonJS, AMD, and classic browser scripts. On a page without a module loader, load ContextBox first to expose `Contextbox`, then State Shelf to expose `StateShelf`. No call to `createContext()` is needed.
+State Shelf provides a minified UMD bundle for CommonJS, AMD, and classic browser scripts. In a classic script, use the `StateShelf` global:
 
 ```html
-<script src="https://unpkg.com/contextbox@1.0.0/dist/index.min.js"></script>
-<script src="https://unpkg.com/state-shelf@1.0.0/dist/index.min.js"></script>
+<script src="./vendor/state-shelf/index.min.js"></script>
 <script>
   const preferences = StateShelf.createNativeStore("my-app:appearance");
   preferences.set("theme", "dark");
@@ -92,39 +90,38 @@ import { createNativeStore, StorageType } from "state-shelf/source";
 
 The package manifest declares Node.js `>=22.0.0`. The support policy covers only branches in Active LTS or Maintenance LTS, starting with the oldest branch still in LTS that meets the declared minimum. Check the [official Node.js release schedule](https://nodejs.org/en/about/previous-releases#release-schedule) when choosing a version.
 
-To create a store, your Node.js environment also needs to expose the storage area selected by `StorageType`. State Shelf accesses only that area. It does not install Web Storage or fall back to the other area if the selected global is unavailable.
+Choose `StorageType.Session` to use the runtime's `sessionStorage` or `StorageType.Local` to use its `localStorage`.
 
 On Node.js 24.18.0, the tested setup uses `--experimental-webstorage` and passes a file path via `--localstorage-file` when using `localStorage`. You can use `StorageType.Session` in that setup without a `localStorage` file.
 
-### Reuse a store definition across Node.js requests
+## Server-side rendering with Node Web Session
 
-The application can call `openPreferences()` from the quick start unchanged. To give each request its own store instances, the host configures ContextBox once with `createContext({ storeKey, getActiveStore })` before using stores in requests. Use a reserved `storeKey` and provide a separate mutable object for each request. `getActiveStore` returns that request's object, or `null` or `undefined` when no request is active. Without an active scope, State Shelf uses the application registry.
+Render each request with its own preferences while sharing the same store definition with your browser app. Add `node-web-session` to your Node.js application alongside State Shelf:
 
-For example, an ESM host can use `AsyncLocalStorage` to hold the request object:
-
-```js
-import { AsyncLocalStorage } from "node:async_hooks";
-import { createContext } from "contextbox";
-
-export const requests = new AsyncLocalStorage();
-createContext({
-  storeKey: Symbol("my-app:request-context"),
-  getActiveStore: () => requests.getStore(),
-});
+```sh
+npm install node-web-session
 ```
 
-The host runs each handler with `requests.run({}, handler)`. That scope separates store instances for requests that use the same ID. For the values themselves, the host must provide the selected Web Storage and keep each session's records separate, including during overlapping requests.
+Use `openPreferences()` from the quick start unchanged. Open the store inside `NodeRuntime.run()` so State Shelf uses the request's `window` and `sessionStorage`. Save this example as `render.mjs` next to `preferences-store.mjs` and run `node render.mjs`:
 
-To recover a preference on a later request, the host must make the saved record available in that storage for the same user's session before the app opens the store. The later request gets a new instance that reads the saved value. Neither selecting `StorageType.Session` nor configuring ContextBox creates a user session or makes the Web Storage global session-aware.
+```js
+import { NodeRuntime } from "node-web-session";
+import { openPreferences } from "./preferences-store.mjs";
 
-Configure the same ContextBox module instance that State Shelf uses. Loading a different entry point can create a separate configuration and application map.
+function renderPage(theme = "light") {
+  return NodeRuntime.run(() => {
+    const preferences = openPreferences();
+    preferences.setTheme(theme);
+    const label = preferences.get("theme") === "dark" ? "Dark" : "Light";
+    return `<h1>${label} theme</h1>`;
+  });
+}
 
-| State Shelf entry | ContextBox entry for the host |
-| --- | --- |
-| Node.js ESM | `import { createContext } from "contextbox"`. |
-| Node.js CommonJS or UMD via CommonJS | `const { createContext } = require("contextbox")`. |
-| UMD via AMD | Configure the instance that the AMD loader supplies for `contextbox`. |
-| `state-shelf/source` with Bun | `import { createContext } from "contextbox"`, matching the dependency imported by the source entry. |
+console.log(renderPage("dark")); // <h1>Dark theme</h1>
+console.log(renderPage());       // <h1>Light theme</h1>
+```
+
+Each call gets a fresh window and its own `sessionStorage`. Both requests use the same store ID while keeping their instances and values separate. To carry preferences across requests, load the user's saved values from your application's session storage or backing store before rendering, and pass the selected theme to `renderPage()`.
 
 ## API
 
@@ -139,10 +136,10 @@ createNativeStore<T>(
 ): NativeStorageInterface & T
 ```
 
-- `id` is both the storage key for the JSON record and the key in the instance registry for the current ContextBox scope. Both storage types share that registry.
+- `id` is both the storage key for the JSON record and the key in the instance registry. Each `window` has its own registry. Runtimes without a `window` use a registry shared by the loaded module. Both storage types share the registry for their scope.
 - `definition` defaults to `{}`. It can add methods or properties to the returned store. Use the generic `T` to type those additions. The store calls `load()` during creation, so its initial state comes from storage with the default `load()`.
 - `storageType` defaults to `StorageType.Local` (`"local"`), which uses `localStorage`. `StorageType.Session` (`"session"`) uses `sessionStorage` and does not listen for browser storage updates.
-- `reuseIfExist` defaults to `false`. A duplicate ID in the same registry throws, even if you pick a different storage type. Pass `true` to return the existing instance with a warning. It keeps its original definition and storage area. The selected storage global must be accessible even when reusing a store.
+- `reuseIfExist` defaults to `false`. The runtime must provide access to the storage area selected by `storageType` on every call, including when `reuseIfExist` is `true`. Pass `true` to return the existing instance for that ID in the same registry, with its original definition and storage area. With the default `false`, a duplicate ID in the same registry throws, even when the requested storage type differs.
 
 ### Read, write, and release a store
 
@@ -154,9 +151,7 @@ createNativeStore<T>(
 | `delete(key: string): void` | Removes one field from memory and saves the remaining state. |
 | `load(): void` | Reads the store's key from the selected storage area and updates the in-memory state. See [how `load()` handles stored values](#how-load-handles-stored-values). |
 | `clear(): void` | Empties the in-memory state and removes the stored record. The instance stays registered. |
-| `cleanup(): void` | Releases the ID and removes the instance's storage listener, if present. The stored record stays available to a new instance. |
-
-The default `set()`, `delete()`, and `clear()` methods log storage or serialization errors rather than returning a success flag. An in-memory change can remain even if the write fails.
+| `cleanup(): void` | Releases the ID from the original registry and detaches any storage listener from the window where the store was created. The record stays in its storage area for a new instance to load. |
 
 ### How load handles stored values
 
@@ -181,13 +176,7 @@ When a `window` is available, a `StorageType.Local` store listens for `storage` 
    bun run test
    ```
 
-   The Bun test runner starts Node.js with native Web Storage enabled and supplies a temporary file for the `localStorage` cases. To run the separate request integration fixture, point it to a compiled Valyrian.js Node entry that exports `NodeRuntime` and `ServerStorage`:
-
-   ```sh
-   STATE_SHELF_TEST_HOST="/absolute/path/to/valyrian/dist/node/index.js" node --test tests/preferences-session.node.mjs
-   ```
-
-   The fixture uses an in-memory backing store with fictional identities to check which values are restored on later requests.
+   The suite covers native Web Storage in Node.js and request isolation with `node-web-session`. State Shelf lists `node-web-session` as a development dependency for these integration tests.
 
 3. Open a pull request against State Shelf describing what changed and how you checked it.
 
